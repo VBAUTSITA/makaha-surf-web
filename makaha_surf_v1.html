@@ -1,0 +1,561 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<title>Makaha Surf Simulator — Nivel 1</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { background: #000; overflow: hidden; font-family: 'Courier New', monospace; }
+  canvas { display: block; }
+
+  #hud {
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    pointer-events: none;
+    z-index: 10;
+  }
+
+  #status {
+    position: absolute;
+    top: 24px; left: 50%;
+    transform: translateX(-50%);
+    color: #fff;
+    font-size: 13px;
+    letter-spacing: 3px;
+    text-transform: uppercase;
+    opacity: 0.7;
+    text-shadow: 0 1px 6px rgba(0,0,0,0.8);
+  }
+
+  #wave-bar-wrap {
+    position: absolute;
+    bottom: 48px; left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+  }
+  #wave-label {
+    color: rgba(255,255,255,0.5);
+    font-size: 10px;
+    letter-spacing: 2px;
+  }
+  #wave-bar-bg {
+    width: 200px; height: 4px;
+    background: rgba(255,255,255,0.15);
+    border-radius: 2px;
+    overflow: hidden;
+  }
+  #wave-bar {
+    height: 100%;
+    background: linear-gradient(90deg, #00d4ff, #00ffaa);
+    width: 0%;
+    transition: width 0.1s;
+    border-radius: 2px;
+  }
+
+  #controls {
+    position: absolute;
+    bottom: 24px; right: 24px;
+    color: rgba(255,255,255,0.35);
+    font-size: 10px;
+    letter-spacing: 1.5px;
+    line-height: 1.9;
+    text-align: right;
+  }
+
+  #speed-indicator {
+    position: absolute;
+    top: 24px; right: 24px;
+    color: rgba(255,255,255,0.6);
+    font-size: 11px;
+    letter-spacing: 2px;
+    text-align: right;
+  }
+
+  #location {
+    position: absolute;
+    top: 24px; left: 24px;
+    color: rgba(255,255,255,0.4);
+    font-size: 10px;
+    letter-spacing: 2px;
+    line-height: 1.8;
+  }
+
+  #message {
+    position: absolute;
+    top: 50%; left: 50%;
+    transform: translate(-50%, -50%);
+    color: #fff;
+    font-size: 22px;
+    letter-spacing: 4px;
+    text-transform: uppercase;
+    text-shadow: 0 0 30px rgba(0, 212, 255, 0.8);
+    opacity: 0;
+    transition: opacity 0.4s;
+    pointer-events: none;
+    text-align: center;
+  }
+
+  #start-screen {
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background: rgba(0,0,0,0.85);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    z-index: 20;
+    gap: 16px;
+  }
+  #start-screen h1 {
+    color: #00d4ff;
+    font-size: 32px;
+    letter-spacing: 6px;
+    text-shadow: 0 0 40px rgba(0,212,255,0.6);
+  }
+  #start-screen p {
+    color: rgba(255,255,255,0.5);
+    font-size: 12px;
+    letter-spacing: 3px;
+    text-align: center;
+    line-height: 2;
+  }
+  #start-btn {
+    margin-top: 16px;
+    padding: 12px 40px;
+    background: transparent;
+    border: 1px solid #00d4ff;
+    color: #00d4ff;
+    font-family: 'Courier New', monospace;
+    font-size: 13px;
+    letter-spacing: 4px;
+    cursor: pointer;
+    text-transform: uppercase;
+    transition: all 0.2s;
+    pointer-events: all;
+  }
+  #start-btn:hover {
+    background: rgba(0,212,255,0.1);
+    box-shadow: 0 0 20px rgba(0,212,255,0.3);
+  }
+</style>
+</head>
+<body>
+
+<div id="hud">
+  <div id="location">MAKAHA — LIMA, PERÚ<br><span style="opacity:0.5">POINT BREAK · DERECHA</span></div>
+  <div id="status">PADDLEANDO...</div>
+  <div id="speed-indicator">VEL <span id="spd">0.0</span></div>
+  <div id="wave-bar-wrap">
+    <div id="wave-label">POSICIÓN EN OLA</div>
+    <div id="wave-bar-bg"><div id="wave-bar"></div></div>
+  </div>
+  <div id="controls">
+    ← → GIRAR<br>
+    ↑ TRIM ADELANTE<br>
+    ↓ FRENAR<br>
+    ESPACIO PADDLE
+  </div>
+  <div id="message"></div>
+</div>
+
+<div id="start-screen">
+  <h1>MAKAHA SURF</h1>
+  <p>SIMULATOR · NIVEL 1<br>POV · LIMA, PERÚ<br><br>
+  ← → GIRAR &nbsp;&nbsp; ↑↓ TRIM &nbsp;&nbsp; ESPACIO PADDLE</p>
+  <button id="start-btn" onclick="startGame()">ENTRAR AL AGUA</button>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+// ─── SCENE SETUP ────────────────────────────────────────────────────────────
+const scene    = new THREE.Scene();
+const camera   = new THREE.PerspectiveCamera(75, innerWidth/innerHeight, 0.1, 2000);
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(innerWidth, innerHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.2;
+document.body.appendChild(renderer.domElement);
+
+scene.fog = new THREE.FogExp2(0x006080, 0.008);
+
+// ─── SKY ────────────────────────────────────────────────────────────────────
+const skyGeo = new THREE.SphereGeometry(900, 32, 16);
+const skyMat = new THREE.ShaderMaterial({
+  side: THREE.BackSide,
+  uniforms: { topColor: { value: new THREE.Color(0x0066aa) }, bottomColor: { value: new THREE.Color(0x55aacc) } },
+  vertexShader: `
+    varying vec3 vPos;
+    void main(){ vPos = position; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }
+  `,
+  fragmentShader: `
+    uniform vec3 topColor, bottomColor;
+    varying vec3 vPos;
+    void main(){
+      float t = clamp((vPos.y+200.0)/400.0, 0.0, 1.0);
+      gl_FragColor = vec4(mix(bottomColor, topColor, t), 1.0);
+    }
+  `
+});
+scene.add(new THREE.Mesh(skyGeo, skyMat));
+
+// ─── OCEAN FLOOR (deep flat water far back) ─────────────────────────────────
+const flatWaterGeo = new THREE.PlaneGeometry(2000, 2000, 1, 1);
+const flatWaterMat = new THREE.MeshPhongMaterial({ color: 0x003355, transparent: true, opacity: 0.9 });
+const flatWater = new THREE.Mesh(flatWaterGeo, flatWaterMat);
+flatWater.rotation.x = -Math.PI / 2;
+flatWater.position.y = -0.5;
+scene.add(flatWater);
+
+// ─── WAVE GEOMETRY ──────────────────────────────────────────────────────────
+// La ola viaja en dirección -Z (hacia la cámara)
+// X es el ancho del lineup (derecha del pico al canal)
+const WAVE_SEGS_X = 80;
+const WAVE_SEGS_Z = 40;
+const WAVE_WIDTH  = 200;   // ancho de la ola en X
+const WAVE_DEPTH  = 60;    // profundidad de la ola en Z
+const waveGeo = new THREE.PlaneGeometry(WAVE_WIDTH, WAVE_DEPTH, WAVE_SEGS_X, WAVE_SEGS_Z);
+waveGeo.rotateX(-Math.PI / 2);
+
+const waveMat = new THREE.MeshPhongMaterial({
+  color: 0x0099cc,
+  transparent: true,
+  opacity: 0.88,
+  side: THREE.DoubleSide,
+  shininess: 120,
+  specular: new THREE.Color(0x88eeff),
+});
+const waveMesh = new THREE.Mesh(waveGeo, waveMat);
+scene.add(waveMesh);
+
+// ─── FOAM LINE ──────────────────────────────────────────────────────────────
+const foamGeo = new THREE.PlaneGeometry(WAVE_WIDTH, 6, WAVE_SEGS_X, 2);
+foamGeo.rotateX(-Math.PI / 2);
+const foamMat = new THREE.MeshBasicMaterial({ color: 0xeeffff, transparent: true, opacity: 0.7 });
+const foamMesh = new THREE.Mesh(foamGeo, foamMat);
+scene.add(foamMesh);
+
+// Spray particles
+const sprayCount = 300;
+const sprayGeo = new THREE.BufferGeometry();
+const sprayPos = new Float32Array(sprayCount * 3);
+for(let i=0; i<sprayCount; i++){
+  sprayPos[i*3]   = (Math.random()-0.5)*WAVE_WIDTH;
+  sprayPos[i*3+1] = Math.random()*4;
+  sprayPos[i*3+2] = -2 + Math.random()*3;
+}
+sprayGeo.setAttribute('position', new THREE.BufferAttribute(sprayPos, 3));
+const sprayMat = new THREE.PointsMaterial({ color: 0xffffff, size: 0.3, transparent: true, opacity: 0.6 });
+const spray = new THREE.Points(sprayGeo, sprayMat);
+scene.add(spray);
+
+// ─── LIGHTS ─────────────────────────────────────────────────────────────────
+const sun = new THREE.DirectionalLight(0xffe8a0, 2.0);
+sun.position.set(80, 120, -60);
+sun.castShadow = true;
+scene.add(sun);
+scene.add(new THREE.AmbientLight(0x224466, 1.5));
+const rimLight = new THREE.DirectionalLight(0x0099ff, 0.8);
+rimLight.position.set(-80, 20, 40);
+scene.add(rimLight);
+
+// ─── SURFBOARD (minimal visual cue) ─────────────────────────────────────────
+const boardGeo = new THREE.BoxGeometry(0.55, 0.08, 1.9);
+const boardMat = new THREE.MeshPhongMaterial({ color: 0xffeecc, shininess: 200 });
+const board = new THREE.Mesh(boardGeo, boardMat);
+board.position.set(0, -0.55, -1.2);
+camera.add(board);
+scene.add(camera);
+
+// Board shadow under fins
+const shadowGeo = new THREE.PlaneGeometry(0.6, 2.0);
+const shadowMat = new THREE.MeshBasicMaterial({ color: 0x001122, transparent: true, opacity: 0.25 });
+const boardShadow = new THREE.Mesh(shadowGeo, shadowMat);
+boardShadow.rotation.x = -Math.PI/2;
+boardShadow.position.y = -0.01;
+scene.add(boardShadow);
+
+// ─── STATE ──────────────────────────────────────────────────────────────────
+const state = {
+  phase:       'paddle',  // 'paddle' | 'riding' | 'wiped' | 'finished'
+  waveProgress: 0,        // 0..1  (qué tan lejos avanzó la ola)
+  surferX:     0,         // posición X del surfista en la ola
+  speed:       0,         // velocidad forward (surfista avanzando en la ola)
+  yaw:         0,         // rotación Y global del surfer (dirección)
+  roll:        0,         // inclinación al girar
+  wavePhase:   0,         // animación interna de la ola
+  paddleTimer: 0,
+  wipeTimer:   0,
+  setCount:    0,
+  rideScore:   0,
+  gameStarted: false,
+};
+
+const keys = {};
+document.addEventListener('keydown', e => { keys[e.code] = true; });
+document.addEventListener('keyup',   e => { keys[e.code] = false; });
+
+// ─── WAVE SHAPE FUNCTION ────────────────────────────────────────────────────
+// Makaha: ola que rompe desde el pico (izquierda del rider) hacia el canal (derecha)
+// surferX = posición actual del surfista en X
+// t       = tiempo global
+function getWaveHeight(worldX, worldZ, t) {
+  // La ola tiene un frente que avanza en -Z con el tiempo
+  // El pico está a la izquierda (X negativo), abre a la derecha
+  const peak = -60;                          // X del pico
+  const openFactor = (worldX - peak) / WAVE_WIDTH; // 0 en pico, 1 en canal
+
+  // La cara de la ola: altura máxima decrece desde el pico
+  const faceHeight = 5.5 * Math.max(0, 1.0 - openFactor * 0.7);
+
+  // Frente de la ola en Z: el pico rompe antes que el canal (offset)
+  const breakOffset = openFactor * 18;
+  const waveZ = waveMesh.position.z + 10 + breakOffset; // el frente en Z-mundo
+
+  // Perfil en Z: sube en la cara, cresta, cae hacia afuera
+  const dz = worldZ - waveZ;
+  let profile = 0;
+  if (dz < 0 && dz > -22) {
+    profile = faceHeight * Math.exp(-0.015 * dz * dz);
+  } else if (dz >= 0 && dz < 8) {
+    // Labio / colgada
+    profile = faceHeight * 0.3 * Math.exp(-0.3 * dz * dz);
+  }
+
+  // Ondulación de chop fino
+  const chop = 0.18 * Math.sin(worldX * 0.4 + t * 1.2) * Math.sin(worldZ * 0.3 + t * 0.9);
+
+  return profile + chop;
+}
+
+// ─── UPDATE WAVE MESH ────────────────────────────────────────────────────────
+function updateWave(t) {
+  const pos = waveGeo.attributes.position;
+  const cx = waveMesh.position.x;
+  const cz = waveMesh.position.z;
+
+  for (let i = 0; i < pos.count; i++) {
+    const wx = pos.getX(i) + cx;
+    const wz = pos.getZ(i) + cz;
+    const h  = getWaveHeight(wx, wz, t);
+    pos.setY(i, h);
+  }
+  pos.needsUpdate = true;
+  waveGeo.computeVertexNormals();
+
+  // Foam sigue el frente de la ola
+  const fp = foamGeo.attributes.position;
+  for (let i = 0; i < fp.count; i++) {
+    const wx = fp.getX(i) + cx;
+    const openF = (wx - (-60)) / WAVE_WIDTH;
+    const breakZ = 10 + openF * 18 + 1;
+    const y = getWaveHeight(wx, breakZ + cz, t) * 0.95;
+    fp.setY(i, y + 0.05);
+  }
+  fp.needsUpdate = true;
+}
+
+// ─── CAMERA / SURFER POSITION ────────────────────────────────────────────────
+// La cámara (= surfista POV) está en el mundo en (surferX, h+eye, waveZ_frente)
+function getSurferWaveZ() {
+  // El surfista está justo en el frente de la ola según su X
+  const openFactor = (state.surferX - (-60)) / WAVE_WIDTH;
+  return waveMesh.position.z + 10 + openFactor * 18;
+}
+
+function placeSurferOnWave(t) {
+  const sz = getSurferWaveZ();
+  const sx = state.surferX;
+  const sy = getWaveHeight(sx, sz, t);
+
+  // Posición de la cámara: ligeramente detrás del frente y arriba
+  camera.position.set(sx, sy + 1.5, sz + 2);
+
+  // Ángulo de la cámara: mira hacia la cara de la ola, con yaw del surfer
+  const lookTarget = new THREE.Vector3(
+    sx + Math.sin(state.yaw) * 10,
+    sy + 0.3,
+    sz - 8 + Math.cos(state.yaw) * 2
+  );
+  camera.lookAt(lookTarget);
+
+  // Roll al girar (inclinación de rail)
+  camera.rotation.z = -state.roll * 0.35;
+
+  // Sombra del board
+  boardShadow.position.set(sx, 0.02, sz + 1);
+}
+
+// ─── GAME LOOP ────────────────────────────────────────────────────────────────
+let gameTime = 0;
+const clock  = new THREE.Clock();
+
+function showMessage(txt, duration) {
+  const el = document.getElementById('message');
+  el.textContent = txt;
+  el.style.opacity = 1;
+  setTimeout(() => { el.style.opacity = 0; }, duration || 1800);
+}
+
+function updateHUD() {
+  const sp = Math.abs(state.speed * 18).toFixed(1);
+  document.getElementById('spd').textContent = sp;
+  const prog = Math.min(1, state.waveProgress) * 100;
+  document.getElementById('wave-bar').style.width = prog + '%';
+
+  const statusEl = document.getElementById('status');
+  if (state.phase === 'paddle')  statusEl.textContent = 'PADDLEANDO...';
+  if (state.phase === 'riding')  statusEl.textContent = 'SURFEANDO · MAKAHA POINT';
+  if (state.phase === 'wiped')   statusEl.textContent = 'WIPEOUT';
+  if (state.phase === 'finished')statusEl.textContent = '¡OLA COMPLETA!';
+}
+
+function resetForNewWave() {
+  state.phase        = 'paddle';
+  state.waveProgress = 0;
+  state.surferX      = -40 + Math.random()*10;   // cerca del pico
+  state.speed        = 0;
+  state.yaw          = 0;
+  state.roll         = 0;
+  state.paddleTimer  = 0;
+  state.rideScore    = 0;
+  // Reposiciona la ola frente a la cámara
+  waveMesh.position.set(0, 0, 0);
+  foamMesh.position.set(0, 0, 0);
+  spray.position.set(0, 0, 0);
+}
+
+function animate() {
+  requestAnimationFrame(animate);
+  if (!state.gameStarted) { renderer.render(scene, camera); return; }
+
+  const dt = Math.min(clock.getDelta(), 0.05);
+  gameTime += dt;
+
+  // ── Wave animation ──────────────────────────────────────
+  state.wavePhase += dt * 0.7;
+  updateWave(state.wavePhase);
+
+  // Spray animation
+  const sp = sprayGeo.attributes.position;
+  for(let i=0; i<sprayCount; i++){
+    let y = sp.getY(i) + dt * (2 + Math.random());
+    if(y > 6) y = 0;
+    sp.setY(i, y);
+  }
+  sp.needsUpdate = true;
+
+  // ── Phase: PADDLE ────────────────────────────────────────
+  if (state.phase === 'paddle') {
+    state.paddleTimer += dt;
+    // Camara en el lineup esperando
+    camera.position.set(state.surferX, 1.2, 20 - state.speed * 4);
+    camera.lookAt(state.surferX, 1.5, -30);
+    camera.rotation.z = 0;
+
+    // Paddle con ESPACIO
+    if (keys['Space']) {
+      state.speed += dt * 2.5;
+      if (state.speed >= 2.2) {
+        state.phase = 'riding';
+        showMessage('¡OLA!');
+      }
+    } else {
+      state.speed = Math.max(0, state.speed - dt * 1.2);
+    }
+  }
+
+  // ── Phase: RIDING ────────────────────────────────────────
+  else if (state.phase === 'riding') {
+    // La ola avanza: movemos el mesh hacia la cámara en Z
+    waveMesh.position.z  += dt * 12;
+    foamMesh.position.z   = waveMesh.position.z;
+    spray.position.z      = waveMesh.position.z;
+
+    // Velocidad base: la ola te lleva + gravedad de la cara
+    const openF = (state.surferX - (-60)) / WAVE_WIDTH;
+    const faceSlope = 1.5 * (1.0 - openF * 0.5);
+    state.speed += dt * (faceSlope - state.speed * 0.15);
+
+    // Trim hacia adelante
+    if (keys['ArrowUp'])   state.speed += dt * 1.8;
+    if (keys['ArrowDown']) state.speed -= dt * 1.5;
+    state.speed = Math.max(0.5, Math.min(state.speed, 6));
+
+    // Girar: mueve surferX a lo largo de la ola (trim X)
+    const turnRate = 4.5;
+    let turning = 0;
+    if (keys['ArrowLeft'])  { turning = -1; }
+    if (keys['ArrowRight']) { turning =  1; }
+
+    state.yaw  += turning * dt * 1.1;
+    state.roll  = THREE.MathUtils.lerp(state.roll, turning * 0.4, dt * 5);
+
+    // Mover surferX en la dirección del trim
+    state.surferX += turning * state.speed * dt * 1.2;
+    state.surferX  = Math.max(-90, Math.min(90, state.surferX));
+
+    // Progreso: cuánto avanzó en la ola (0→1)
+    state.waveProgress += dt * 0.04 * state.speed;
+    state.rideScore    += dt * state.speed * 10;
+
+    // Cámara POV
+    placeSurferOnWave(state.wavePhase);
+
+    // Wipeout: si se sale del pico o va muy lento o la ola lo tapa
+    const inTubeZone = (state.surferX < -55) && (state.speed < 1.5);
+    const outOfWave  = (state.surferX > 80) || (state.surferX < -95);
+    if (inTubeZone || outOfWave) {
+      state.phase = 'wiped';
+      state.wipeTimer = 0;
+      showMessage('WIPEOUT 💦', 2500);
+    }
+
+    // Fin de ola (~recorre suficiente)
+    if (state.waveProgress >= 1.0) {
+      state.phase = 'finished';
+      showMessage(`¡OLA COMPLETA!  +${Math.round(state.rideScore)} pts`, 3000);
+    }
+  }
+
+  // ── Phase: WIPED ─────────────────────────────────────────
+  else if (state.phase === 'wiped') {
+    state.wipeTimer += dt;
+    // Cámara gira caótica
+    camera.rotation.z += dt * 3;
+    camera.position.y -= dt * 0.5;
+    if (state.wipeTimer > 2.0) { resetForNewWave(); }
+  }
+
+  // ── Phase: FINISHED ──────────────────────────────────────
+  else if (state.phase === 'finished') {
+    state.wipeTimer = (state.wipeTimer || 0) + dt;
+    if (state.wipeTimer > 3.2) { resetForNewWave(); }
+  }
+
+  updateHUD();
+  renderer.render(scene, camera);
+}
+
+// ─── START ───────────────────────────────────────────────────────────────────
+window.startGame = function() {
+  document.getElementById('start-screen').style.display = 'none';
+  state.gameStarted = true;
+  clock.start();
+  resetForNewWave();
+};
+
+window.addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+
+animate();
+</script>
+</body>
+</html>
